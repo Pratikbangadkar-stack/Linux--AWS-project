@@ -1,0 +1,58 @@
+#!/bin/bash
+set -euo pipefail
+exec > >(tee -a /var/log/linux-ops-bootstrap.log) 2>&1
+
+dnf install -y nginx amazon-cloudwatch-agent
+systemctl enable --now amazon-ssm-agent
+install -d -m 0755 /opt/linux-ops
+printf '%s' '${health_script}' | base64 -d > /opt/linux-ops/healthcheck.sh
+chmod 0755 /opt/linux-ops/healthcheck.sh
+install -m 0644 /dev/null /var/log/linux-ops-health.log
+
+cat > /usr/share/nginx/html/index.html <<'HTML'
+<!doctype html><html lang="en"><meta charset="utf-8"><title>Linux Ops Lab</title>
+<h1>Linux Ops Lab</h1><p>NGINX is running on Amazon Linux.</p></html>
+HTML
+nginx -t
+systemctl enable --now nginx
+
+cat > /etc/systemd/system/linux-ops-health.service <<'UNIT'
+[Unit]
+Description=Local HTTP health probe
+After=nginx.service
+[Service]
+Type=oneshot
+DynamicUser=yes
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ExecStart=/opt/linux-ops/healthcheck.sh
+StandardOutput=append:/var/log/linux-ops-health.log
+StandardError=journal
+UNIT
+cat > /etc/systemd/system/linux-ops-health.timer <<'UNIT'
+[Unit]
+Description=Run HTTP health probe every minute
+[Timer]
+OnBootSec=1min
+OnUnitActiveSec=1min
+AccuracySec=5s
+[Install]
+WantedBy=timers.target
+UNIT
+cat > /etc/logrotate.d/linux-ops-health <<'ROTATE'
+/var/log/linux-ops-health.log {
+    daily
+    rotate 7
+    compress
+    missingok
+    notifempty
+    create 0644 root root
+}
+ROTATE
+systemctl daemon-reload
+systemctl enable --now linux-ops-health.timer
+systemctl start linux-ops-health.service || echo "Initial health probe failed; check NGINX"
+printf '%s' '${agent_config}' | base64 -d > /opt/aws/amazon-cloudwatch-agent/etc/linux-ops.json
+/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent-ctl \
+  -a fetch-config -m ec2 -c file:/opt/aws/amazon-cloudwatch-agent/etc/linux-ops.json -s

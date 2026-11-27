@@ -1,0 +1,27 @@
+name: Infrastructure and shell checks
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.11.4
+      - name: Terraform formatting
+        run: terraform -chdir=infra fmt -check -recursive
+      - name: Initialize providers
+        run: terraform -chdir=infra init -backend=false
+      - name: Terraform validation
+        run: terraform -chdir=infra validate
+      - name: Bash checks
+        run: |
+          for file in scripts/healthcheck.sh tests/test_healthcheck.sh infra/bootstrap.sh.tftpl; do bash -n "$file"; done
+          sudo apt-get update -qq
+          sudo apt-get install -y shellcheck
+          shellcheck scripts/healthcheck.sh tests/test_healthcheck.sh
+          bash tests/test_healthcheck.sh

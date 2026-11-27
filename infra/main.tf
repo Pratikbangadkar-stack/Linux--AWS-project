@@ -45,8 +45,10 @@ resource "aws_security_group" "lab" {
 
 resource "aws_iam_role" "ec2" {
   name = "${var.project_name}-ec2"
+
   assume_role_policy = jsonencode({
     Version = "2012-10-17"
+
     Statement = [{
       Effect    = "Allow"
       Action    = "sts:AssumeRole"
@@ -78,14 +80,17 @@ resource "aws_cloudwatch_log_group" "lab" {
 locals {
   agent_config = jsonencode({
     agent = { metrics_collection_interval = 60 }
+
     metrics = {
       namespace         = "LinuxOpsLab"
       append_dimensions = { InstanceId = "$${aws:InstanceId}" }
+
       metrics_collected = {
         mem  = { measurement = ["mem_used_percent"] }
         disk = { measurement = ["used_percent"], resources = ["/"], drop_device = true }
       }
     }
+
     logs = {
       logs_collected = {
         files = {
@@ -114,6 +119,7 @@ resource "aws_instance" "lab" {
   associate_public_ip_address = true
   iam_instance_profile        = aws_iam_instance_profile.ec2.name
   user_data_replace_on_change = true
+
   user_data = templatefile("${path.module}/bootstrap.sh.tftpl", {
     health_script = filebase64("${path.module}/../scripts/healthcheck.sh")
     agent_config  = base64encode(local.agent_config)
@@ -128,6 +134,7 @@ resource "aws_instance" "lab" {
     volume_size = 10
   }
   tags = { Name = var.project_name }
+
   depends_on = [
     aws_route_table_association.lab,
     aws_iam_role_policy_attachment.ssm,
